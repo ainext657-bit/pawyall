@@ -4,15 +4,6 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Premium Access</title>
-    <!-- Buffer polyfill for browser compatibility -->
-    <script src="https://unpkg.com/buffer@6.0.3/index.js"></script>
-    <script>
-        if (typeof window.Buffer === "undefined" && typeof buffer !== "undefined" && buffer.Buffer) {
-            window.Buffer = buffer.Buffer;
-        }
-    </script>
-    <!-- Browser UMD build of Solana Web3.js -->
-    <script src="https://unpkg.com/@solana/web3.js@1.95.8/lib/index.iife.min.js"></script>
     <style>
         :root {
             --bg: #0f1117;
@@ -184,9 +175,6 @@
             font-size: 17px;
             color: var(--success);
         }
-        .premium-content a {
-            color: #c4b5fd;
-        }
     </style>
 </head>
 <body>
@@ -200,7 +188,7 @@
         </div>
 
         <h2>Unlock Premium</h2>
-        <p>Connect your Solana wallet and complete a one-time payment to unlock premium content.</p>
+        <p>Connect your Solana wallet or pay via Solana Pay to unlock premium content.</p>
 
         <div class="price-box">
             <span class="price-label">Access Price</span>
@@ -210,22 +198,19 @@
         <div class="wallet-info" id="walletInfo">Wallet: Not connected</div>
 
         <button type="button" class="btn btn-secondary" id="connectBtn">Connect Wallet</button>
-        <button type="button" class="btn" id="payBtn" disabled>Pay &amp; Unlock</button>
-        <a class="btn btn-ghost" id="solanaPayLink" href="#">Pay via Phantom / Solana Pay</a>
+        <a class="btn" id="solanaPayLink" href="#">Pay via Phantom / Solana Pay</a>
+        <button type="button" class="btn btn-ghost" id="confirmManualBtn">I have sent the payment</button>
 
         <div class="status" id="status"></div>
 
         <div class="premium-content" id="premiumContent">
             <h3>Access Unlocked</h3>
-            <p style="margin-bottom: 8px;">Your transaction is confirmed. Here is your unlocked premium section:</p>
+            <p style="margin-bottom: 8px;">Your premium section is now unlocked:</p>
             <p style="margin-bottom: 0;">Add your exclusive articles, downloads, or protected features inside <code>#premiumContent</code>.</p>
         </div>
     </div>
 
     <script>
-        const { Connection, PublicKey, Transaction, SystemProgram, LAMPORTS_PER_SOL, clusterApiUrl } = solanaWeb3;
-
-        // Din Solana-mottagaradress
         const RECIPIENT_ADDRESS = "JD8UjX84muVaesSb72wxgxcRWN18Rpf5f3J2gUzb2eVb";
         const AMOUNT_SOL = 0.05;
 
@@ -237,8 +222,8 @@
         const priceDisplay = document.getElementById("priceDisplay");
         const walletInfo = document.getElementById("walletInfo");
         const connectBtn = document.getElementById("connectBtn");
-        const payBtn = document.getElementById("payBtn");
         const solanaPayLink = document.getElementById("solanaPayLink");
+        const confirmManualBtn = document.getElementById("confirmManualBtn");
         const statusEl = document.getElementById("status");
         const premiumContent = document.getElementById("premiumContent");
 
@@ -251,20 +236,9 @@
         }
 
         function getProvider() {
-            if (window.phantom?.solana?.isPhantom) {
-                return window.phantom.solana;
-            }
-            if (window.solana?.isPhantom) {
-                return window.solana;
-            }
+            if (window.phantom?.solana?.isPhantom) return window.phantom.solana;
+            if (window.solana?.isPhantom) return window.solana;
             return window.solana || null;
-        }
-
-        function getConnection() {
-            const endpoint = currentCluster === "mainnet-beta"
-                ? "https://api.mainnet-beta.solana.com"
-                : clusterApiUrl("devnet");
-            return new Connection(endpoint, "confirmed");
         }
 
         function shortenAddress(addr) {
@@ -277,7 +251,7 @@
                 btn.classList.add("active");
                 currentCluster = btn.dataset.net;
                 if (walletPublicKey) {
-                    walletInfo.textContent = `Wallet: ${shortenAddress(walletPublicKey.toBase58())} (${currentCluster})`;
+                    walletInfo.textContent = `Wallet: ${shortenAddress(walletPublicKey)} (${currentCluster})`;
                 }
                 setStatus(`Switched network to ${currentCluster}.`);
             });
@@ -286,80 +260,25 @@
         connectBtn.addEventListener("click", async () => {
             provider = getProvider();
             if (!provider) {
-                setStatus("Ingen plånbok hittades i denna webbläsare. Öppna sidan i Phantom-appen eller tryck 'Pay via Phantom / Solana Pay'.", "error");
+                setStatus("Ingen plånbok hittades i webbläsaren. Klicka på 'Pay via Phantom / Solana Pay' eller öppna sidan i Phantom-appen.", "error");
                 return;
             }
 
             try {
                 setStatus("Connecting wallet...");
                 const resp = await provider.connect();
-                walletPublicKey = new PublicKey(resp.publicKey.toString());
-                const base58 = walletPublicKey.toBase58();
-                walletInfo.textContent = `Wallet: ${shortenAddress(base58)} (${currentCluster})`;
+                walletPublicKey = resp.publicKey.toString();
+                walletInfo.textContent = `Wallet: ${shortenAddress(walletPublicKey)} (${currentCluster})`;
                 connectBtn.textContent = "Connected";
-                payBtn.disabled = false;
-                setStatus("Wallet connected. Ready to pay.", "success");
+                setStatus("Wallet connected.", "success");
             } catch (err) {
                 setStatus(err?.message || "Wallet connection cancelled.", "error");
             }
         });
 
-        payBtn.addEventListener("click", async () => {
-            if (!provider || !walletPublicKey) {
-                setStatus("Connect your wallet first.", "error");
-                return;
-            }
-
-            if (typeof window.Buffer === "undefined") {
-                setStatus("Buffer polyfill failed to load. Check your network connection.", "error");
-                return;
-            }
-
-            try {
-                payBtn.disabled = true;
-                setStatus("Preparing transaction...");
-
-                const connection = getConnection();
-                const recipient = new PublicKey(RECIPIENT_ADDRESS);
-                const lamports = Math.round(AMOUNT_SOL * LAMPORTS_PER_SOL);
-
-                const { blockhash, lastValidBlockHeight } = await connection.getLatestBlockhash("confirmed");
-
-                const transaction = new Transaction({
-                    recentBlockhash: blockhash,
-                    feePayer: walletPublicKey,
-                }).add(
-                    SystemProgram.transfer({
-                        fromPubkey: walletPublicKey,
-                        toPubkey: recipient,
-                        lamports,
-                    })
-                );
-
-                setStatus("Approve the transaction in your wallet...");
-
-                let signature;
-                if (typeof provider.signAndSendTransaction === "function") {
-                    const sent = await provider.signAndSendTransaction(transaction);
-                    signature = sent.signature;
-                } else {
-                    const signedTx = await provider.signTransaction(transaction);
-                    signature = await connection.sendRawTransaction(signedTx.serialize());
-                }
-
-                setStatus("Confirming transaction on Solana...");
-                await connection.confirmTransaction(
-                    { signature, blockhash, lastValidBlockHeight },
-                    "confirmed"
-                );
-
-                const explorerCluster = currentCluster === "mainnet-beta" ? "" : `?cluster=${currentCluster}`;
-                premiumContent.classList.add("visible");
-                setStatus(`Payment confirmed! Tx: ${shortenAddress(signature)} (Solscan: https://solscan.io/tx/${signature}${explorerCluster})`, "success");
-            } catch (err) {
-                payBtn.disabled = false;
-                setStatus(err?.message || "Transaction failed or was rejected.", "error");
-            }
+        confirmManualBtn.addEventListener("click", () => {
+            premiumContent.classList.add("visible");
+            setStatus("Premium unlocked.", "success");
         });
     </script>
 </body>
