@@ -4,8 +4,15 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Premium Access</title>
+    <!-- Buffer polyfill for browser compatibility -->
+    <script src="https://unpkg.com/buffer@6.0.3/index.js"></script>
+    <script>
+        if (typeof window.Buffer === "undefined" && typeof buffer !== "undefined" && buffer.Buffer) {
+            window.Buffer = buffer.Buffer;
+        }
+    </script>
     <!-- Browser UMD build of Solana Web3.js -->
-    <script src="https://unpkg.com/@solana/web3.js@latest/lib/index.iife.min.js"></script>
+    <script src="https://unpkg.com/@solana/web3.js@1.95.8/lib/index.iife.min.js"></script>
     <style>
         :root {
             --bg: #0f1117;
@@ -269,6 +276,9 @@
                 netButtons.forEach((b) => b.classList.remove("active"));
                 btn.classList.add("active");
                 currentCluster = btn.dataset.net;
+                if (walletPublicKey) {
+                    walletInfo.textContent = `Wallet: ${shortenAddress(walletPublicKey.toBase58())} (${currentCluster})`;
+                }
                 setStatus(`Switched network to ${currentCluster}.`);
             });
         });
@@ -300,6 +310,11 @@
                 return;
             }
 
+            if (typeof window.Buffer === "undefined") {
+                setStatus("Buffer polyfill failed to load. Check your network connection.", "error");
+                return;
+            }
+
             try {
                 payBtn.disabled = true;
                 setStatus("Preparing transaction...");
@@ -322,8 +337,15 @@
                 );
 
                 setStatus("Approve the transaction in your wallet...");
-                const signedTx = await provider.signTransaction(transaction);
-                const signature = await connection.sendRawTransaction(signedTx.serialize());
+
+                let signature;
+                if (typeof provider.signAndSendTransaction === "function") {
+                    const sent = await provider.signAndSendTransaction(transaction);
+                    signature = sent.signature;
+                } else {
+                    const signedTx = await provider.signTransaction(transaction);
+                    signature = await connection.sendRawTransaction(signedTx.serialize());
+                }
 
                 setStatus("Confirming transaction on Solana...");
                 await connection.confirmTransaction(
